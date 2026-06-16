@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Как проехать в офис</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            font-family: Arial, sans-serif;
+        }
+        
+        #map {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .sidebar {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 350px;
+            height: 100%;
+            background: white;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .sidebar.collapsed {
+            transform: translateX(350px);
+        }
+        
+        .sidebar-header {
+            background: #0066FF;
+            color: white;
+            padding: 15px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        
+        .sidebar-header small {
+            display: block;
+            font-size: 13px;
+            font-weight: normal;
+            opacity: 0.9;
+            margin-top: 3px;
+        }
+        
+        /* Навигация по этапам */
+        .step-navigation {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 10px 15px;
+            background: #f5f5f5;
+            border-bottom: 1px solid #ddd;
+            position: sticky;
+            top: 0;
+            z-index: 9;
+        }
+        
+        .nav-btn {
+            width: 40px;
+            height: 40px;
+            border: none;
+            border-radius: 50%;
+            background: #0066FF;
+            color: white;
+            font-size: 20px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+        
+        .nav-btn:hover {
+            background: #0052cc;
+            transform: scale(1.1);
+        }
+        
+        .nav-btn:active {
+            transform: scale(0.95);
+        }
+        
+        .nav-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .step-counter {
+            font-size: 14px;
+            font-weight: bold;
+            color: #333;
+            min-width: 80px;
+            text-align: center;
+        }
+        
+        .step-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            flex: 1;
+            overflow-y: auto;
+        }
+        
+        .step-list li {
+            padding: 14px 20px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        
+        .step-list li:hover {
+            background: #f5f8ff;
+        }
+        
+        .step-list li.active {
+            background: #e6f0ff;
+            border-left: 4px solid #0066FF;
+            padding-left: 16px;
+        }
+        
+        .step-icon {
+            font-size: 26px;
+            min-width: 34px;
+            text-align: center;
+            margin-top: 2px;
+        }
+        
+        .step-text {
+            font-size: 14px;
+            line-height: 1.5;
+            flex: 1;
+        }
+        
+        .step-distance {
+            color: #888;
+            font-size: 12px;
+        }
+        
+        .toggle-btn {
+            position: absolute;
+            top: 10px;
+            right: 360px;
+            z-index: 1001;
+            background: white;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 18px;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            transition: right 0.3s ease;
+        }
+        
+        .toggle-btn.shifted {
+            right: 10px;
+        }
+        
+        .route-summary {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: white;
+            padding: 12px 18px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            font-size: 14px;
+            z-index: 999;
+        }
+        
+        .route-summary b {
+            color: #0066FF;
+        }
+        
+        @media (max-width: 600px) {
+            .sidebar {
+                width: 100%;
+                height: 45%;
+                top: auto;
+                bottom: 0;
+                border-radius: 16px 16px 0 0;
+            }
+            .sidebar.collapsed {
+                transform: translateY(80%);
+            }
+            .toggle-btn {
+                top: auto;
+                bottom: 46%;
+                right: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <button class="toggle-btn" id="toggleBtn" onclick="toggleSidebar()">☰</button>
+    
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            🚗 Маршрут на автомобиле
+            <small id="sidebarSummary"></small>
+        </div>
+        
+        <!-- Навигация по этапам -->
+        <div class="step-navigation">
+            <button class="nav-btn" id="prevStep" onclick="navigateStep(-1)" disabled>◀</button>
+            <span class="step-counter" id="stepCounter">Шаг 1</span>
+            <button class="nav-btn" id="nextStep" onclick="navigateStep(1)">▶</button>
+        </div>
+        
+        <ol class="step-list" id="stepList"></ol>
+    </div>
+    
+    <div class="route-summary" id="routeSummary"></div>
+    
+    <script type="text/javascript">
+        var map = L.map('map', {
+            attributionControl: false
+        }).setView([55.821244, 37.430006], 15);
+
+        // Спутниковая подложка Google
+        L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+            attribution: '',
+            maxZoom: 20
+        }).addTo(map);
+
+        var startPoint = [55.819359, 37.435479];
+        var finishPoint = [55.821678, 37.425089];
+
+        var startMarker = L.marker(startPoint, {title: 'Старт'})
+            .addTo(map)
+            .bindPopup('<b>🚗 Старт</b><br>Начало маршрута');
+
+        var finishMarker = L.marker(finishPoint, {title: 'Офис'})
+            .addTo(map)
+            .bindPopup('<b>🏢 Наш офис</b><br>Конец маршрута');
+
+        var allSteps = [];
+        var currentStepIndex = 0;
+        var stepMarkers = [];
+
+        // Текущий маркер этапа
+        var currentStepMarker = null;
+
+        function showStepOnMap(index) {
+            if (index < 0 || index >= allSteps.length) return;
+            
+            currentStepIndex = index;
+            
+            // Удаляем старый маркер этапа
+            if (currentStepMarker) {
+                map.removeLayer(currentStepMarker);
+            }
+            
+            // Перемещаем карту к этапу
+            var coords = allSteps[index].coords;
+            map.setView(coords, 18, {animate: true});
+            
+            // Добавляем большой маркер на текущий этап
+            currentStepMarker = L.marker(coords, {
+                icon: L.divIcon({
+                    className: 'step-highlight',
+                    html: '<div style="background: #FF3300; color: white; border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 16px; box-shadow: 0 0 10px rgba(255,51,0,0.6);">' + (index + 1) + '</div>',
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                }),
+                interactive: false
+            }).addTo(map);
+            
+            // Обновляем подсветку в списке
+            updateActiveStep();
+            
+            // Обновляем кнопки
+            updateNavButtons();
+            
+            // Обновляем счётчик
+            document.getElementById('stepCounter').textContent = 'Шаг ' + (index + 1) + ' из ' + allSteps.length;
+            
+            // Прокручиваем список к активному шагу
+            var stepList = document.getElementById('stepList');
+            var activeLi = stepList.querySelector('li.active');
+            if (activeLi) {
+                activeLi.scrollIntoView({behavior: 'smooth', block: 'center'});
+            }
+        }
+
+        function updateActiveStep() {
+            var items = document.getElementById('stepList').querySelectorAll('li');
+            items.forEach(function(item, i) {
+                if (i === currentStepIndex) {
+                    item.classList.add('active');
+                } else {
+                    item.classList.remove('active');
+                }
+            });
+        }
+
+        function updateNavButtons() {
+            var prevBtn = document.getElementById('prevStep');
+            var nextBtn = document.getElementById('nextStep');
+            
+            prevBtn.disabled = currentStepIndex === 0;
+            nextBtn.disabled = currentStepIndex === allSteps.length - 1;
+        }
+
+        function navigateStep(direction) {
+            var newIndex = currentStepIndex + direction;
+            if (newIndex >= 0 && newIndex < allSteps.length) {
+                showStepOnMap(newIndex);
+            }
+        }
+
+        function getManeuverIcon(maneuver) {
+            var icons = {
+                'straight': '⬆️',
+                'turn-right': '↗️',
+                'turn-left': '↖️',
+                'sharp-right': '➡️',
+                'sharp-left': '⬅️',
+                'slight-right': '↗️',
+                'slight-left': '↖️',
+                'uturn': '🔄',
+                'depart': '🚗',
+                'arrive': '🏁',
+                'roundabout': '🔄',
+                'fork': '🔀',
+                'merge': '🚗',
+                'off-ramp': '↗️',
+                'on-ramp': '↗️'
+            };
+            return icons[maneuver] || '⬆️';
+        }
+
+        function getManeuverText(step) {
+            var type = step.maneuver.type;
+            var modifier = step.maneuver.modifier || '';
+            var name = step.name || '';
+            var ref = step.ref || '';
+            
+            var roadName = '';
+            if (ref && name) {
+                roadName = ' на ' + ref + ' (' + name + ')';
+            } else if (ref) {
+                roadName = ' на ' + ref;
+            } else if (name) {
+                roadName = ' на ' + name;
+            }
+            
+            if (type === 'arrive') {
+                return '🏁 Вы прибыли!';
+            }
+            
+            if (type === 'depart') {
+                return '🚗 Начните движение' + roadName;
+            }
+            
+            if (type === 'turn') {
+                if (modifier === 'right') return 'Поверните направо' + roadName;
+                if (modifier === 'left') return 'Поверните налево' + roadName;
+                if (modifier === 'straight') return 'Двигайтесь прямо' + roadName;
+            }
+            
+            if (modifier === 'slight right' || modifier === 'slight_right') {
+                return 'Держитесь правее' + roadName;
+            }
+            if (modifier === 'slight left' || modifier === 'slight_left') {
+                return 'Держитесь левее' + roadName;
+            }
+            
+            if (modifier === 'sharp right' || modifier === 'sharp_right') {
+                return 'Резко поверните направо' + roadName;
+            }
+            if (modifier === 'sharp left' || modifier === 'sharp_left') {
+                return 'Резко поверните налево' + roadName;
+            }
+            
+            if (modifier === 'uturn') {
+                return 'Развернитесь' + roadName;
+            }
+            
+            if (modifier === 'straight' || type === 'continue') {
+                return 'Двигайтесь прямо' + roadName;
+            }
+            
+            if (type === 'roundabout') {
+                return 'На круге продолжайте движение' + roadName;
+            }
+            
+            if (type === 'off ramp' || type === 'off_ramp') {
+                return 'Сверните на съезд' + roadName;
+            }
+            
+            if (type === 'on ramp' || type === 'on_ramp') {
+                return 'Выезжайте на трассу' + roadName;
+            }
+            
+            if (type === 'fork') {
+                return 'На развилке держитесь' + roadName;
+            }
+            
+            if (type === 'merge') {
+                return 'Встройтесь в поток' + roadName;
+            }
+            
+            return 'Двигайтесь прямо' + roadName;
+        }
+
+        function buildRoute(start, finish) {
+            var startLonLat = start[1] + ',' + start[0];
+            var finishLonLat = finish[1] + ',' + finish[0];
+            
+            var mode = 'driving';
+            
+            var url = 'https://router.project-osrm.org/route/v1/' + mode + '/' + startLonLat + ';' + finishLonLat + '?overview=full&geometries=geojson&steps=true';
+            
+            fetch(url)
+                .then(function(response) {
+                    return response.json();
+                })
+                .then(function(data) {
+                    if (data.code !== 'Ok') {
+                        alert('Не удалось построить маршрут. Проверьте координаты.');
+                        return;
+                    }
+                    
+                    var route = data.routes[0];
+                    var geometry = route.geometry;
+                    var distance = (route.distance / 1000).toFixed(2).replace('.', ',');
+                    var duration = Math.round(route.duration / 60);
+                    var legs = route.legs[0];
+                    var steps = legs.steps;
+                    
+                    var routeLine = L.geoJSON(geometry, {
+                        style: {
+                            color: '#FF3300',
+                            weight: 6,
+                            opacity: 0.8
+                        }
+                    }).addTo(map);
+                    
+                    var hours = Math.floor(duration / 60);
+                    var mins = duration % 60;
+                    var timeText = hours > 0 ? hours + ' ч ' + mins + ' мин' : mins + ' мин';
+                    
+                    document.getElementById('routeSummary').innerHTML = 
+                        '<b>🚗 На авто</b>: ' + distance + ' км, ~' + timeText;
+                    document.getElementById('sidebarSummary').textContent = 
+                        distance + ' км • ~' + timeText + ' • ' + steps.length + ' шаг.';
+                    
+                    var stepList = document.getElementById('stepList');
+                    stepList.innerHTML = '';
+                    allSteps = [];
+                    
+                    steps.forEach(function(step, index) {
+                        var displayDistance;
+                        var unit;
+                        
+                        if (step.distance >= 1000) {
+                            displayDistance = (step.distance / 1000).toFixed(1).replace('.', ',');
+                            unit = 'км';
+                        } else {
+                            displayDistance = Math.round(step.distance).toString();
+                            unit = 'м';
+                        }
+                        
+                        var maneuverType = step.maneuver.type;
+                        var maneuverModifier = step.maneuver.modifier || '';
+                        var maneuverKey = maneuverType === 'depart' ? 'depart' : 
+                                         maneuverType === 'arrive' ? 'arrive' :
+                                         maneuverModifier || maneuverType;
+                        
+                        var icon = getManeuverIcon(maneuverKey);
+                        var text = getManeuverText(step);
+                        
+                        var stepCoords = step.maneuver.location;
+                        allSteps.push({
+                            coords: [stepCoords[1], stepCoords[0]],
+                            index: index
+                        });
+                        
+                        var li = document.createElement('li');
+                        li.setAttribute('data-step', index);
+                        li.innerHTML = 
+                            '<span class="step-icon">' + icon + '</span>' +
+                            '<span class="step-text">' + text + 
+                            '<br><span class="step-distance">' + displayDistance + ' ' + unit + '</span></span>';
+                        
+                        li.onclick = (function(idx) {
+                            return function() {
+                                showStepOnMap(idx);
+                            };
+                        })(index);
+                        
+                        stepList.appendChild(li);
+                    });
+                    
+                    // Показываем первый шаг
+                    if (allSteps.length > 0) {
+                        showStepOnMap(0);
+                    }
+                    
+                    // Подгоняем карту под маршрут
+                    map.fitBounds(routeLine.getBounds(), {padding: [50, 50]});
+                })
+                .catch(function(error) {
+                    console.error('Ошибка загрузки маршрута:', error);
+                    alert('Не удалось загрузить маршрут. Проверьте интернет-соединение.');
+                });
+        }
+
+        function toggleSidebar() {
+            var sidebar = document.getElementById('sidebar');
+            var btn = document.getElementById('toggleBtn');
+            sidebar.classList.toggle('collapsed');
+            btn.classList.toggle('shifted');
+            btn.textContent = sidebar.classList.contains('collapsed') ? '☰' : '✕';
+            
+            setTimeout(function() {
+                map.invalidateSize();
+            }, 300);
+        }
+        
+        window.toggleSidebar = toggleSidebar;
+        window.navigateStep = navigateStep;
+
+        buildRoute(startPoint, finishPoint);
+    </script>
+</body>
+</html>
